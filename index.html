@@ -274,6 +274,7 @@
                         <option value="expense">支出</option>
                         <option value="income">収入</option>
                         <option value="opening_balance">初期残高</option>
+                        <option value="transfer">チャージ</option>
                     </select>
 
                 </div>
@@ -322,8 +323,18 @@
                         収入
                     </button>
 
+                    <button
+                        type="button"
+                        class="type-tab"
+                        data-type="transfer"
+                    >
+                        チャージ
+                    </button>
+
                 </div>
 
+
+                <div id="transactionFormPanel">
 
                 <div class="form-group">
                     <label for="transactionDate">
@@ -412,6 +423,33 @@
                 >
                     編集をキャンセル
                 </button>
+
+                </div>
+
+                <div id="transferFormPanel" class="hidden">
+                    <div class="form-group">
+                        <label for="transferDate">日付</label>
+                        <input type="date" id="transferDate">
+                    </div>
+                    <div class="form-group">
+                        <label for="transferAmount">金額</label>
+                        <input type="number" id="transferAmount" min="1" inputmode="numeric" placeholder="例：1000">
+                    </div>
+                    <div class="form-group">
+                        <label for="transferFromAccount">チャージ元</label>
+                        <select id="transferFromAccount"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="transferToAccount">チャージ先</label>
+                        <select id="transferToAccount"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="transferMemo">メモ</label>
+                        <textarea id="transferMemo" rows="3" maxlength="500" placeholder="必要ならメモを入力"></textarea>
+                    </div>
+                    <button id="saveTransferButton" class="primary-button">チャージを登録する</button>
+                    <button id="cancelTransferEditButton" class="secondary-button hidden">編集をキャンセル</button>
+                </div>
 
             </section>
 
@@ -1178,7 +1216,7 @@
 
 <script src="supabase.js"></script>
 
-<script src="script.js?v=24"></script>
+<script src="script.js?v=25"></script>
 
 </body>
 </html>
