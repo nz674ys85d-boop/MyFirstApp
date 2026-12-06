@@ -19,9 +19,11 @@ const state = {
     categories: [],
     allCategories: [],
     transactions: [],
+    transfers: [],
     specialExpenses: [],
     transactionType: "expense",
     editingTransactionId: null,
+    editingTransferId: null,
     editingSpecialId: null,
     specialDisplayMode: "cycle"
 };
@@ -114,6 +116,7 @@ async function initializeApp() {
         loadAccounts(),
         loadCategories(),
         loadTransactions(),
+        loadTransfers(),
         loadSpecialExpenses()
     ]);
     populateTransactionForm();
@@ -179,6 +182,18 @@ async function loadTransactions() {
 
     if (error) throw error;
     state.transactions = data || [];
+}
+
+async function loadTransfers() {
+    const { data, error } = await mySupabase
+        .from("account_transfers")
+        .select("id,user_id,from_account_id,to_account_id,transfer_date,amount,memo,created_at,updated_at")
+        .eq("user_id", requireCurrentUserId())
+        .order("transfer_date", { ascending: false })
+        .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    state.transfers = data || [];
 }
 
 async function loadSpecialExpenses() {
@@ -649,15 +664,45 @@ function renderHistory() {
     const search = $("historySearch").value.trim().toLowerCase();
     const type = $("historyTypeFilter").value;
 
-    const list = state.transactions.filter(t => {
-        if (type !== "all" && t.transaction_type !== type) return false;
-        if (!search) return true;
-        return `${t.name} ${t.memo || ""} ${getCategoryName(t)}`.toLowerCase().includes(search);
-    });
+    const transactionItems = state.transactions
+        .filter(t => type === "all" || type === "transfer" || t.transaction_type === type)
+        .filter(t => type !== "transfer")
+        .filter(t => !search || `${t.name} ${t.memo || ""} ${getCategoryName(t)}`.toLowerCase().includes(search))
+        .map(t => ({ kind: "transaction", date: t.transaction_date, created: t.created_at || "", html: renderHistoryItem(t) }));
+
+    const transferItems = (type === "all" || type === "transfer" ? state.transfers : [])
+        .filter(t => {
+            const from = state.accounts.find(a => String(a.id) === String(t.from_account_id));
+            const to = state.accounts.find(a => String(a.id) === String(t.to_account_id));
+            const text = `${from?.name || ""} ${to?.name || ""} ${t.memo || ""} チャージ`;
+            return !search || text.toLowerCase().includes(search);
+        })
+        .map(t => ({ kind: "transfer", date: t.transfer_date, created: t.created_at || "", html: renderTransferHistoryItem(t) }));
+
+    const list = [...transactionItems, ...transferItems]
+        .sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
 
     $("historyList").innerHTML = list.length
-        ? list.map(renderHistoryItem).join("")
+        ? list.map(item => item.html).join("")
         : `<p class="empty-message">該当するデータがありません</p>`;
+}
+
+function renderTransferHistoryItem(t) {
+    const from = state.accounts.find(a => String(a.id) === String(t.from_account_id));
+    const to = state.accounts.find(a => String(a.id) === String(t.to_account_id));
+    return `
+        <div class="history-item">
+            <div class="item-main">
+                <div class="item-name">${escapeHtml(from?.name || "不明な口座")} → ${escapeHtml(to?.name || "不明な口座")}</div>
+                <div class="item-sub">チャージ ・ ${escapeHtml(t.transfer_date)}</div>
+                ${t.memo ? `<div class="item-sub">${escapeHtml(t.memo)}</div>` : ""}
+                <div class="item-actions">
+                    <button class="tiny-button" data-edit-transfer="${t.id}">編集</button>
+                    <button class="tiny-button" data-delete-transfer="${t.id}">削除</button>
+                </div>
+            </div>
+            <div class="item-amount">¥${yen(t.amount)}</div>
+        </div>`;
 }
 
 function renderHistoryItem(t) {
@@ -770,6 +815,17 @@ function populateTransactionForm() {
     });
 
     if (!$("transactionDate").value) $("transactionDate").value = todayString();
+
+    ["transferFromAccount", "transferToAccount"].forEach(id => {
+        const select = $(id);
+        if (!select) return;
+        const previous = select.value;
+        select.innerHTML = "";
+        select.appendChild(new Option("口座を選択", ""));
+        state.accounts.forEach(a => select.appendChild(new Option(String(a.name || ""), String(a.id))));
+        if (state.accounts.some(a => String(a.id) === String(previous))) select.value = previous;
+    });
+    if ($("transferDate") && !$("transferDate").value) $("transferDate").value = todayString();
 }
 
 function setTransactionType(type) {
@@ -777,11 +833,23 @@ function setTransactionType(type) {
     document.querySelectorAll(".type-tab").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.type === type);
     });
+    const isTransfer = type === "transfer";
+    $("transactionFormPanel").classList.toggle("hidden", isTransfer);
+    $("transferFormPanel").classList.toggle("hidden", !isTransfer);
+    $("formTitle").textContent = isTransfer ? "チャージ" : "追加";
     populateTransactionForm();
 }
 
 function resetTransactionForm() {
     state.editingTransactionId = null;
+    state.editingTransferId = null;
+    $("transferDate").value = todayString();
+    $("transferAmount").value = "";
+    $("transferFromAccount").value = "";
+    $("transferToAccount").value = "";
+    $("transferMemo").value = "";
+    $("saveTransferButton").textContent = "チャージを登録する";
+    $("cancelTransferEditButton").classList.add("hidden");
     $("formTitle").textContent = "追加";
     $("transactionDate").value = todayString();
     $("transactionAmount").value = "";
@@ -1013,6 +1081,100 @@ function startEditTransaction(id) {
     $("cancelEditButton").classList.remove("hidden");
     document.querySelectorAll(".type-tab").forEach(btn => btn.classList.toggle("active", btn.dataset.type === t.transaction_type));
     showView("addView");
+}
+
+async function saveTransfer() {
+    const date = $("transferDate").value;
+    const amount = Number($("transferAmount").value);
+    const fromId = $("transferFromAccount").value;
+    const toId = $("transferToAccount").value;
+    const memo = $("transferMemo").value.trim();
+
+    if (!date || !Number.isSafeInteger(amount) || amount <= 0 || !fromId || !toId) {
+        alert("日付・金額・チャージ元・チャージ先を正しく入力してください。");
+        return;
+    }
+    if (String(fromId) === String(toId)) {
+        alert("チャージ元とチャージ先には異なる口座を選択してください。");
+        return;
+    }
+    const from = state.accounts.find(a => String(a.id) === String(fromId));
+    const to = state.accounts.find(a => String(a.id) === String(toId));
+    if (!from || !to) {
+        alert("選択した口座が見つかりません。口座一覧を更新してください。");
+        return;
+    }
+    const availableBalance = Number(from.balance || 0) +
+        (state.editingTransferId && String(state.transfers.find(t => String(t.id) === String(state.editingTransferId))?.from_account_id) === String(fromId)
+            ? Number(state.transfers.find(t => String(t.id) === String(state.editingTransferId))?.amount || 0)
+            : 0);
+    if (availableBalance < amount) {
+        alert(`チャージ元「${from.name}」の残高が不足しています。\n現在の残高：¥${yen(availableBalance)}`);
+        return;
+    }
+
+    const button = $("saveTransferButton");
+    button.disabled = true;
+    try {
+        const payload = {
+            user_id: requireCurrentUserId(),
+            from_account_id: fromId,
+            to_account_id: toId,
+            transfer_date: date,
+            amount,
+            memo: memo || null,
+            updated_at: new Date().toISOString()
+        };
+        let result;
+        if (state.editingTransferId) {
+            result = await mySupabase.from("account_transfers")
+                .update(payload)
+                .eq("id", state.editingTransferId)
+                .eq("user_id", requireCurrentUserId());
+        } else {
+            result = await mySupabase.from("account_transfers").insert(payload);
+        }
+        if (result.error) throw result.error;
+
+        await Promise.all([loadTransfers(), loadAccounts()]);
+        resetTransactionForm();
+        renderAll();
+        showView("historyView");
+    } catch (error) {
+        console.error("チャージ保存エラー:", error);
+        alert("チャージを保存できませんでした。\n" + (error.message || "原因不明のエラー"));
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function startEditTransfer(id) {
+    const transfer = state.transfers.find(t => String(t.id) === String(id));
+    if (!transfer) return;
+    state.editingTransferId = transfer.id;
+    setTransactionType("transfer");
+    $("transferDate").value = transfer.transfer_date;
+    $("transferAmount").value = transfer.amount;
+    $("transferFromAccount").value = String(transfer.from_account_id);
+    $("transferToAccount").value = String(transfer.to_account_id);
+    $("transferMemo").value = transfer.memo || "";
+    $("saveTransferButton").textContent = "チャージを更新する";
+    $("cancelTransferEditButton").classList.remove("hidden");
+    showView("addView");
+}
+
+async function deleteTransfer(id) {
+    if (!confirm("このチャージ履歴を削除しますか？\n口座残高も自動的に元へ戻ります。")) return;
+    try {
+        const { error } = await mySupabase.from("account_transfers")
+            .delete().eq("id", id).eq("user_id", requireCurrentUserId());
+        if (error) throw error;
+        await Promise.all([loadTransfers(), loadAccounts()]);
+        renderAll();
+    } catch (error) {
+        console.error("チャージ削除エラー:", error);
+        alert("チャージを削除できませんでした。\n" + (error.message || "原因不明のエラー"));
+    }
 }
 
 function renderSpecialExpenses() {
@@ -1549,6 +1711,20 @@ async function deleteAccount(id) {
         return;
     }
 
+    const { count: transferCount, error: transferCountError } = await mySupabase
+        .from("account_transfers")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", requireCurrentUserId())
+        .or(`from_account_id.eq.${id},to_account_id.eq.${id}`);
+    if (transferCountError) {
+        alert("チャージ履歴の使用状況を確認できませんでした。\n" + transferCountError.message);
+        return;
+    }
+    if (transferCount > 0) {
+        alert("この口座にはチャージ履歴が紐づいているため削除できません。\n先にチャージ履歴を削除してください。");
+        return;
+    }
+
     if (!confirm(`「${account.name}」を削除しますか？`)) return;
 
     try {
@@ -1744,6 +1920,8 @@ $("goHistoryButton").addEventListener("click", () => showView("historyView"));
 $("loginButton").addEventListener("click", login);
 $("logoutButton").addEventListener("click", logout);
 $("saveTransactionButton").addEventListener("click", saveTransaction);
+$("saveTransferButton").addEventListener("click", saveTransfer);
+$("cancelTransferEditButton").addEventListener("click", resetTransactionForm);
 $("cancelEditButton").addEventListener("click", resetTransactionForm);
 $("historySearch").addEventListener("input", renderHistory);
 $("historyTypeFilter").addEventListener("change", renderHistory);
@@ -1770,7 +1948,17 @@ document.addEventListener("click", (event) => {
     const deleteTransactionButton = event.target.closest(
         "[data-delete-transaction]"
     );
+    const editTransfer = event.target.closest("[data-edit-transfer]");
+    const deleteTransferButton = event.target.closest("[data-delete-transfer]");
 
+    if (editTransfer) {
+        startEditTransfer(editTransfer.dataset.editTransfer);
+        return;
+    }
+    if (deleteTransferButton) {
+        deleteTransfer(deleteTransferButton.dataset.deleteTransfer);
+        return;
+    }
 
     // ==============================
     // 特別費
@@ -2042,6 +2230,7 @@ function buildBackupData() {
         accounts: state.accounts,
         categories: state.categories,
         transactions: state.transactions,
+        account_transfers: state.transfers,
         special_expenses: state.specialExpenses
     };
 }
@@ -2175,7 +2364,9 @@ function validateBackupShape(data) {
         return "現在ログインしているユーザーのバックアップではありません。";
     }
 
-    const arrays = ["accounts", "categories", "transactions", "special_expenses"];
+    // 旧形式のバックアップにはaccount_transfersがないため空配列として扱う。
+    if (data.account_transfers === undefined) data.account_transfers = [];
+    const arrays = ["accounts", "categories", "transactions", "account_transfers", "special_expenses"];
     for (const key of arrays) {
         if (!Array.isArray(data[key])) return `${key} のデータ形式が正しくありません。`;
     }
@@ -2212,6 +2403,16 @@ function validateBackupShape(data) {
         }
         if (t.account_id && !accountIds.has(t.account_id)) return `存在しない口座を参照しています：${t.name}`;
         if (t.category_id && !categoryIds.has(t.category_id)) return `存在しない種類を参照しています：${t.name}`;
+    }
+
+    const transferIds = new Set();
+    for (const t of data.account_transfers) {
+        if (!t.id || !t.transfer_date) return "チャージデータに必須項目がありません。";
+        if (transferIds.has(t.id)) return `チャージIDが重複しています：${t.id}`;
+        transferIds.add(t.id);
+        if (!(Number(t.amount) > 0)) return "チャージ金額が不正です。";
+        if (!accountIds.has(t.from_account_id) || !accountIds.has(t.to_account_id)) return "チャージが存在しない口座を参照しています。";
+        if (String(t.from_account_id) === String(t.to_account_id)) return "チャージ元とチャージ先が同じ口座です。";
     }
 
     for (const s of data.special_expenses) {
@@ -2306,6 +2507,14 @@ async function restoreBackup() {
     setRestoreMessage("復元しています。画面を閉じないでください。");
 
     try {
+        // 既存チャージを先に削除して残高への影響を戻してから、
+        // バックアップ内の口座残高とチャージ履歴を再適用する。
+        const { error: clearTransfersError } = await mySupabase
+            .from("account_transfers")
+            .delete()
+            .eq("user_id", requireCurrentUserId());
+        if (clearTransfersError) throw clearTransfersError;
+
         const settingsPayload = {
             user_id: requireCurrentUserId(),
             payday_day: Number(selectedBackup.settings.payday_day),
@@ -2371,6 +2580,22 @@ async function restoreBackup() {
             if (error) throw error;
         }
 
+        const transfers = (selectedBackup.account_transfers || []).map(t => ({
+            id: t.id,
+            user_id: requireCurrentUserId(),
+            from_account_id: t.from_account_id,
+            to_account_id: t.to_account_id,
+            transfer_date: t.transfer_date,
+            amount: Number(t.amount),
+            memo: t.memo ?? null,
+            created_at: t.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString()
+        }));
+        if (transfers.length) {
+            const { error } = await mySupabase.from("account_transfers").upsert(transfers, { onConflict: "id" });
+            if (error) throw error;
+        }
+
         const specialExpenses = selectedBackup.special_expenses.map(s => ({
             id: s.id,
             user_id: requireCurrentUserId(),
@@ -2393,6 +2618,7 @@ async function restoreBackup() {
             loadAccounts(),
             loadCategories(),
             loadTransactions(),
+            loadTransfers(),
             loadSpecialExpenses()
         ]);
         renderAll();
