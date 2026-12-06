@@ -342,3 +342,18 @@ select option:checked {
         grid-template-columns: repeat(2, 1fr);
     }
 }
+
+
+/* チャージ機能 */
+.segmented:has(.type-tab:nth-child(3)) {
+    grid-template-columns: repeat(3, 1fr);
+}
+#transferFormPanel {
+    padding-top: 2px;
+}
+#transferFormPanel .primary-button {
+    margin-top: 4px;
+}
+.history-item .item-actions {
+    flex-wrap: wrap;
+}
