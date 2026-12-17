@@ -357,3 +357,56 @@ select option:checked {
 .history-item .item-actions {
     flex-wrap: wrap;
 }
+
+/* iPad用テンキー（金額入力欄タップ時のみ表示） */
+body.amount-keypad-open {
+    padding-bottom: 360px;
+}
+.amount-keypad {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    width: min(440px, 100%);
+    z-index: 9999;
+    background: #2b2b2e;
+    border-radius: 18px 18px 0 0;
+    padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, .25);
+    box-sizing: border-box;
+}
+.amount-keypad-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+.amount-keypad-action {
+    border: 0;
+    background: transparent;
+    color: #ddd;
+    font-size: 15px;
+    font-weight: 700;
+    padding: 6px 10px;
+}
+.amount-keypad-done {
+    color: #ffb7cd;
+}
+.amount-keypad-keys {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+}
+.amount-keypad-key {
+    border: 0;
+    border-radius: 12px;
+    background: #4a4a4f;
+    color: #fff;
+    font-size: 26px;
+    font-weight: 600;
+    min-height: 58px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+.amount-keypad-key:active {
+    background: #6a6a70;
+}

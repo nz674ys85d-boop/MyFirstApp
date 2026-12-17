@@ -2649,3 +2649,160 @@ if (restoreBackupButton) {
 const CATEGORY_RULE_VERSION = 15;
 
 checkLogin();
+
+// ============================================================
+// iPad用テンキー
+// iPadのSafariにはiPhoneのような大きなテンキーがないため、
+// 金額入力欄をタップしたときだけ画面内にテンキーを表示する。
+// iPhone・PCでは今まで通り（iPhoneは標準テンキー）。
+// ============================================================
+(function setupIPadAmountKeypad() {
+    const isIPad =
+        /iPad/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (!isIPad) return;
+
+    const amountInputIds = [
+        "transactionAmount",
+        "transferAmount",
+        "livingBudgetSetting",
+        "savingsBalanceSetting",
+        "accountBalance",
+        "specialPlanned",
+        "specialActual",
+        "specialAddAmount"
+    ];
+    const amountInputs = amountInputIds
+        .map((id) => document.getElementById(id))
+        .filter(Boolean);
+    if (!amountInputs.length) return;
+
+    let activeInput = null;
+
+    const keypad = document.createElement("div");
+    keypad.id = "amountKeypad";
+    keypad.className = "amount-keypad hidden";
+    keypad.setAttribute("aria-label", "金額入力テンキー");
+
+    const header = document.createElement("div");
+    header.className = "amount-keypad-header";
+
+    const clearButton = document.createElement("button");
+    clearButton.type = "button";
+    clearButton.className = "amount-keypad-action";
+    clearButton.textContent = "クリア";
+
+    const doneButton = document.createElement("button");
+    doneButton.type = "button";
+    doneButton.className = "amount-keypad-action amount-keypad-done";
+    doneButton.textContent = "完了";
+
+    header.append(clearButton, doneButton);
+    keypad.appendChild(header);
+
+    const keys = document.createElement("div");
+    keys.className = "amount-keypad-keys";
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "backspace"]
+        .forEach((key) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "amount-keypad-key";
+            button.dataset.key = key;
+            button.textContent = key === "backspace" ? "⌫" : key;
+            if (key === "backspace") {
+                button.setAttribute("aria-label", "1文字消す");
+            }
+            keys.appendChild(button);
+        });
+    keypad.appendChild(keys);
+    document.body.appendChild(keypad);
+
+    function notifyInput() {
+        if (!activeInput) return;
+        activeInput.dispatchEvent(new Event("input", { bubbles: true }));
+        activeInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    function setValue(value) {
+        if (!activeInput) return;
+        activeInput.value = value.replace(/^0+(?=\d)/, "").slice(0, 12);
+        notifyInput();
+    }
+
+    function pressKey(key) {
+        if (!activeInput) return;
+        const current = String(activeInput.value || "");
+        if (key === "backspace") {
+            setValue(current.slice(0, -1));
+        } else if (current.replace(/\D/g, "").length < 12) {
+            setValue(current + key);
+        }
+    }
+
+    function showKeypad(input) {
+        activeInput = input;
+        keypad.classList.remove("hidden");
+        document.body.classList.add("amount-keypad-open");
+        window.setTimeout(() => {
+            input.scrollIntoView({ block: "center", behavior: "smooth" });
+        }, 50);
+    }
+
+    function hideKeypad() {
+        keypad.classList.add("hidden");
+        document.body.classList.remove("amount-keypad-open");
+        activeInput = null;
+    }
+
+    amountInputs.forEach((input) => {
+        // 標準キーボードを出さず、画面内テンキーで入力する
+        input.readOnly = true;
+        input.setAttribute("inputmode", "none");
+        input.addEventListener("focus", () => showKeypad(input));
+        input.addEventListener("click", () => showKeypad(input));
+        // 外付けキーボードでも入力できるようにする
+        input.addEventListener("keydown", (event) => {
+            if (/^\d$/.test(event.key)) {
+                event.preventDefault();
+                pressKey(event.key);
+            } else if (event.key === "Backspace") {
+                event.preventDefault();
+                pressKey("backspace");
+            } else if (event.key === "Enter" || event.key === "Escape") {
+                hideKeypad();
+                input.blur();
+            }
+        });
+    });
+
+    // テンキーを押しても入力欄のフォーカスを外さない
+    keypad.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+    });
+    keys.addEventListener("click", (event) => {
+        const button = event.target.closest(".amount-keypad-key");
+        if (button) pressKey(button.dataset.key);
+    });
+    clearButton.addEventListener("click", () => setValue(""));
+    doneButton.addEventListener("click", () => {
+        const input = activeInput;
+        hideKeypad();
+        if (input) input.blur();
+    });
+
+    // 金額欄以外へ移動したら閉じる
+    document.addEventListener("focusin", (event) => {
+        if (activeInput && !amountInputs.includes(event.target)) {
+            hideKeypad();
+        }
+    });
+    document.addEventListener("pointerdown", (event) => {
+        if (
+            activeInput &&
+            !keypad.contains(event.target) &&
+            !amountInputs.includes(event.target)
+        ) {
+            hideKeypad();
+        }
+    });
+})();
