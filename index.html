@@ -357,7 +357,7 @@
                         type="number"
                         id="transactionAmount"
                         min="1"
-                        inputmode="numeric"
+                        inputmode="numeric" pattern="[0-9]*"
                         placeholder="例：1000"
                     >
                 </div>
@@ -433,7 +433,7 @@
                     </div>
                     <div class="form-group">
                         <label for="transferAmount">金額</label>
-                        <input type="number" id="transferAmount" min="1" inputmode="numeric" placeholder="例：1000">
+                        <input type="number" id="transferAmount" min="1" inputmode="numeric" pattern="[0-9]*" placeholder="例：1000">
                     </div>
                     <div class="form-group">
                         <label for="transferFromAccount">チャージ元</label>
@@ -569,7 +569,7 @@
                                 type="number"
                                 id="livingBudgetSetting"
                                 min="0"
-                                inputmode="numeric"
+                                inputmode="numeric" pattern="[0-9]*"
                             >
                         </div>
 
@@ -595,7 +595,7 @@
                                 type="number"
                                 id="savingsBalanceSetting"
                                 min="0"
-                                inputmode="numeric"
+                                inputmode="numeric" pattern="[0-9]*"
                             >
 
                         </div>
@@ -944,7 +944,7 @@
                     type="number"
                     id="accountBalance"
                     min="0"
-                    inputmode="numeric"
+                    inputmode="numeric" pattern="[0-9]*"
                 >
 
             </div>
@@ -1125,7 +1125,7 @@
                 type="number"
                 id="specialPlanned"
                 min="0"
-                inputmode="numeric"
+                inputmode="numeric" pattern="[0-9]*"
                 placeholder="例：8000"
             >
 
@@ -1144,7 +1144,7 @@
                 type="number"
                 id="specialActual"
                 min="0"
-                inputmode="numeric"
+                inputmode="numeric" pattern="[0-9]*"
                 placeholder="0"
             >
 
@@ -1170,7 +1170,7 @@
                 type="number"
                 id="specialAddAmount"
                 min="1"
-                inputmode="numeric"
+                inputmode="numeric" pattern="[0-9]*"
                 placeholder="例：2000"
             >
 
